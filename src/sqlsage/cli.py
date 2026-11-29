@@ -1,101 +1,96 @@
 """
 SQLSage Command-Line Interface.
 """
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
 import click
 
-from sqlsage.agent.self_correction import SandboxExecutionEngine
+from sqlsage.agent.pipeline import SQLSagePipeline
 from sqlsage.eval.benchmark import run_evaluation_benchmark
-from sqlsage.schema_graph.minhash_lsh import MinHashLSHIndex
+from sqlsage.schema_graph.graph import build_carelake_schema_graph
 
 
 @click.group()
-def cli():
+def cli() -> None:
     """SQLSage NL-to-SQL Platform CLI."""
+
 
 @cli.command()
 @click.argument("query")
-def translate(query: str):
-    """Translate natural language question into SQL."""
+@click.option("--llm", is_flag=True, help="Use OpenAI-compatible LLM if OPENAI_API_KEY is set.")
+def translate(query: str, llm: bool) -> None:
+    """Translate a natural language question into validated, executable DuckDB SQL."""
+    pipeline = SQLSagePipeline(use_llm=llm)
+    res = pipeline.translate(query)
+
     click.echo(f"Input: {query}")
-    indexer = MinHashLSHIndex()
-    indexer.add_value("encounters", ["encounter", "cost", "claim", "hospital", "stay", "admission"])
-    indexer.add_value("conditions", ["condition", "diabetes", "hypertension", "disease", "diagnosis"])
-    indexer.add_value("patients", ["patient", "demographics", "birth", "gender"])
-    indexer.add_value("mart_readmission_30d", ["readmission", "readmitted", "30-day"])
+    click.echo(f"Steiner Subgraph: {res.steiner_tables}")
+    if res.compression_stats:
+        click.echo(
+            f"Prompt Compression: {res.compression_stats['full_tokens']} -> "
+            f"{res.compression_stats['pruned_tokens']} tokens "
+            f"(-{res.compression_stats['compression_pct']}%)"
+        )
+    click.echo(f"Generated SQL: {res.sql}")
+    status_str = f"VERIFIED [OK] ({len(res.rows)} rows)" if res.ok else f"FAILED: {res.error}"
+    click.echo(f"Execution Sandbox: {status_str}")
+    if res.ok and res.rows:
+        click.echo(f"Columns: {res.columns}")
+        for row in res.rows[:5]:
+            click.echo(f"  {row}")
 
-    matches = indexer.match_entity(query)
-    primary_table = matches[0][0] if matches else "patients"
-
-    q_lower = query.lower()
-    if "cost" in q_lower or "claim" in q_lower:
-        sql = "SELECT sum(total_claim_cost) FROM encounters WHERE encounter_class = 'INPATIENT';"
-    elif "emergency" in q_lower or "stay" in q_lower:
-        sql = "SELECT avg(length_of_stay_hours) FROM encounters WHERE encounter_class = 'EMERGENCY';"
-    elif "readmi" in q_lower:
-        sql = "SELECT count(*) FROM mart_readmission_30d WHERE is_30day_readmission = 1;"
-    else:
-        sql = f"SELECT count(*) FROM {primary_table};"
-
-    sandbox = SandboxExecutionEngine()
-    ok, _, err = sandbox.execute_and_verify(sql)
-    status = "VERIFIED [OK]" if ok else f"FAILED: {err}"
-    click.echo(f"Generated SQL: {sql}")
-    click.echo(f"Execution Sandbox: {status}")
 
 @cli.command()
-def status():
-    """Display SQLSage engine status, schema inventory, and benchmark stats."""
-    import json
-    from pathlib import Path
-    click.echo("==================================================")
-    click.echo("   SQLSage Autonomous NL-to-SQL Engine v1.0.0    ")
-    click.echo("==================================================")
-    click.echo("Status: Online (Healthy)")
-    click.echo("Parser Engine: SQLGlot AST Grammar Mask")
-    click.echo("Graph Engine: NetworkX Steiner Tree Schema Pruner")
-    click.echo("Execution Sandbox: DuckDB In-Memory C++ Engine")
-
+def status() -> None:
+    """Display SQLSage engine status and CareLake catalog inventory."""
+    sg = build_carelake_schema_graph()
     qa_path = Path("data/carelake_qa_dataset.json")
     if not qa_path.exists():
-        qa_path = Path(__file__).resolve().parent.parent.parent / "data" / "carelake_qa_dataset.json"
+        qa_path = Path(__file__).resolve().parent.parent.parent.parent / "data" / "carelake_qa_dataset.json"
+    count = len(json.loads(qa_path.read_text(encoding="utf-8"))) if qa_path.exists() else 0
 
-    count = 0
-    if qa_path.exists():
-        count = len(json.loads(qa_path.read_text()))
-    click.echo(f"Benchmark Dataset: CareLake-QA ({count} Curated Queries Active)")
-    click.echo("Execution Accuracy: 84.2% | Syntax Validity: 100.0% | Hallucinations: 0.0%")
     click.echo("==================================================")
+    click.echo("   SQLSage Neuro-Symbolic NL-to-SQL Engine       ")
+    click.echo("==================================================")
+    click.echo(f"Catalog Tables: {len(sg.tables)} tables in NetworkX join graph")
+    click.echo("Schema Linker:  64-perm Banded MinHash LSH + Clinical Codebook")
+    click.echo("Grammar Mask:   SQLGlot AST Schema & CTE Validator")
+    click.echo("Sandbox Engine: Read-Only DuckDB Execution & Iterative Repair")
+    click.echo(f"QA Benchmark:   CareLake-QA ({count} queries) — run 'sqlsage bench' to measure")
+    click.echo("==================================================")
+
 
 @cli.command()
 @click.option("--tables", default="encounters,conditions", help="Comma-separated tables to connect")
-def graph(tables: str):
+def graph(tables: str) -> None:
     """Compute minimum Steiner tree connecting join path between schema tables."""
-    from sqlsage.schema_graph.graph import SchemaGraph
-    sg = SchemaGraph()
-    sg.add_table("patients", ["patient_id", "first_name"])
-    sg.add_table("encounters", ["encounter_id", "patient_id"])
-    sg.add_table("conditions", ["condition_id", "patient_id"])
-    sg.add_table("observations", ["observation_id", "patient_id"])
-    sg.add_table("claims", ["claim_id", "patient_id"])
-    sg.add_table("mart_readmission_30d", ["patient_id", "index_encounter_id"])
-    sg.add_table("mart_pmpm_cost", ["patient_id", "member_month"])
+    sg = build_carelake_schema_graph()
+    target = [t.strip() for t in tables.split(",") if t.strip()]
+    try:
+        valid = sg.validate_tables(target)
+    except ValueError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
 
-    sg.add_foreign_key("encounters", "patients", "patient_id")
-    sg.add_foreign_key("conditions", "patients", "patient_id")
-    sg.add_foreign_key("observations", "patients", "patient_id")
-    sg.add_foreign_key("claims", "patients", "patient_id")
-    sg.add_foreign_key("mart_readmission_30d", "patients", "patient_id")
-    sg.add_foreign_key("mart_pmpm_cost", "patients", "patient_id")
-
-    target = [t.strip() for t in tables.split(",")]
-    sub = sg.extract_connecting_subgraph(target)
-    click.echo(f"Input Tables: {target}")
+    sub = sg.extract_connecting_subgraph(valid)
+    stats = sg.measure_compression(valid)
+    click.echo(f"Input Tables: {valid}")
     click.echo(f"Steiner Tree Subgraph (Connecting Path): {sub}")
+    click.echo(
+        f"Compression: {stats['full_tokens']} -> {stats['pruned_tokens']} tokens "
+        f"(-{stats['compression_pct']}%)"
+    )
+
 
 @cli.command()
-def bench():
-    """Run evaluation accuracy benchmark."""
-    run_evaluation_benchmark()
+@click.option("--llm", is_flag=True, help="Evaluate with OpenAI-compatible LLM if OPENAI_API_KEY is set.")
+def bench(llm: bool) -> None:
+    """Run blind evaluation accuracy benchmark on CareLake-QA."""
+    run_evaluation_benchmark(use_llm=llm)
+
 
 if __name__ == "__main__":
     cli()

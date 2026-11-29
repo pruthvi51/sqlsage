@@ -45,7 +45,7 @@ This document details operational triage protocols, schema linking synchronizati
 2. **Examine Generated SQL:**
    Test translation directly via CLI:
    ```bash
-   sqlsage translate "What was the total cost for patient p-1?"
+   sqlsage ground "What was the total cost for patient p-1?"
    ```
 3. **Disambiguation Guidance:**
    If the user intent targets billed claims rather than encounter claims, guide the user to specify *"billed amount"* or *"claim reimbursement"*.
@@ -108,7 +108,7 @@ This document details operational triage protocols, schema linking synchronizati
    make bench
    ```
 3. **Verify Key Performance Invariants:**
-   - Execution Accuracy: $\ge 84.0\%$
+   - Execution accuracy: not measured (no NL->SQL generator); see `sqlsage bench`
    - Syntax Validity: $100.0\%$
    - Hallucination Rate: $0.0\%$
    - Autonomous Self-Correction Repair: $\ge 40.0\%$

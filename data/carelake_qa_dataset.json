@@ -601,14 +601,14 @@
   },
   {
     "id": 101,
-    "question": "Find the total number of 30-day readmissions recorded.",
-    "gold_sql": "SELECT count(*) FROM mart_readmission_30d WHERE is_30day_readmission = 1",
+    "question": "Find the total number of 30-day readmissions recorded for inpatient index encounters.",
+    "gold_sql": "SELECT count(*) FROM mart_readmission_30d r JOIN encounters e ON r.index_encounter_id = e.encounter_id WHERE r.is_30day_readmission = 1 AND e.encounter_class = 'INPATIENT'",
     "complexity": "HARD"
   },
   {
     "id": 102,
-    "question": "Calculate ratio of total paid to total billed across claims.",
-    "gold_sql": "SELECT sum(total_paid) / nullif(sum(total_billed), 0) FROM claims",
+    "question": "Calculate ratio of total paid to total billed across claims by patient gender.",
+    "gold_sql": "SELECT p.gender, sum(c.total_paid) / nullif(sum(c.total_billed), 0) as payment_ratio FROM patients p JOIN claims c ON p.patient_id = c.patient_id GROUP BY p.gender",
     "complexity": "HARD"
   },
   {
@@ -655,8 +655,8 @@
   },
   {
     "id": 110,
-    "question": "Calculate 30-day readmission rate as percentage of total index encounters.",
-    "gold_sql": "SELECT round(100.0 * sum(is_30day_readmission) / count(*), 2) FROM mart_readmission_30d",
+    "question": "Calculate 30-day readmission rate as percentage of index encounters for diabetic patients.",
+    "gold_sql": "WITH diabetic_patients AS (SELECT distinct patient_id FROM conditions WHERE condition_code = 'E11.9') SELECT round(100.0 * sum(r.is_30day_readmission) / count(*), 2) FROM mart_readmission_30d r JOIN diabetic_patients d ON r.patient_id = d.patient_id",
     "complexity": "HARD"
   },
   {
@@ -721,8 +721,8 @@
   },
   {
     "id": 121,
-    "question": "Calculate the difference between total billed and total paid by claim status.",
-    "gold_sql": "SELECT claim_status, sum(total_billed) - sum(total_paid) as unpaid_balance FROM claims GROUP BY claim_status",
+    "question": "Calculate total medication cost for patients diagnosed with hypertension.",
+    "gold_sql": "SELECT sum(m.medication_cost) FROM medications m JOIN conditions c ON m.patient_id = c.patient_id WHERE c.condition_code = 'I10'",
     "complexity": "HARD"
   },
   {
@@ -733,14 +733,14 @@
   },
   {
     "id": 123,
-    "question": "Calculate percentage of encounters that are inpatient.",
-    "gold_sql": "SELECT round(100.0 * count(case when encounter_class = 'INPATIENT' then 1 end) / count(*), 2) FROM encounters",
+    "question": "Find patients who underwent procedures during inpatient encounters.",
+    "gold_sql": "SELECT distinct p.patient_id, p.first_name FROM patients p JOIN encounters e ON p.patient_id = e.patient_id JOIN procedures pr ON e.encounter_id = pr.encounter_id WHERE e.encounter_class = 'INPATIENT'",
     "complexity": "HARD"
   },
   {
     "id": 124,
-    "question": "Find top 3 patients by total claims billed.",
-    "gold_sql": "SELECT patient_id, sum(total_billed) as tot FROM claims GROUP BY patient_id ORDER BY tot DESC LIMIT 3",
+    "question": "Find top 3 patients with first name by total claims billed.",
+    "gold_sql": "SELECT p.patient_id, p.first_name, sum(c.total_billed) as tot FROM patients p JOIN claims c ON p.patient_id = c.patient_id GROUP BY p.patient_id, p.first_name ORDER BY tot DESC LIMIT 3",
     "complexity": "HARD"
   },
   {
@@ -757,8 +757,8 @@
   },
   {
     "id": 127,
-    "question": "Calculate out of pocket liability assuming 80 percent payer coverage.",
-    "gold_sql": "SELECT encounter_id, total_claim_cost, round(total_claim_cost * 0.2, 2) as patient_liability FROM encounters",
+    "question": "Calculate total procedure cost grouped by encounter class.",
+    "gold_sql": "SELECT e.encounter_class, sum(pr.procedure_cost) as total_proc_cost FROM encounters e JOIN procedures pr ON e.encounter_id = pr.encounter_id GROUP BY e.encounter_class",
     "complexity": "HARD"
   },
   {
@@ -817,8 +817,8 @@
   },
   {
     "id": 137,
-    "question": "Calculate percentage of total claim costs represented by inpatient care.",
-    "gold_sql": "SELECT round(100.0 * sum(case when encounter_class = 'INPATIENT' then total_claim_cost else 0 end) / sum(total_claim_cost), 2) FROM encounters",
+    "question": "Find medications prescribed to patients with heart failure and their total medication cost.",
+    "gold_sql": "SELECT m.medication_description, sum(m.medication_cost) as total_med_cost FROM medications m JOIN conditions c ON m.patient_id = c.patient_id WHERE c.condition_code = 'I50.9' GROUP BY m.medication_description",
     "complexity": "HARD"
   },
   {
@@ -865,8 +865,8 @@
   },
   {
     "id": 145,
-    "question": "Find count of readmissions partitioned by patient.",
-    "gold_sql": "SELECT patient_id, sum(is_30day_readmission) as total_readmissions FROM mart_readmission_30d GROUP BY patient_id",
+    "question": "Calculate cumulative 30-day readmissions partitioned by patient ordered by index encounter.",
+    "gold_sql": "SELECT patient_id, index_encounter_id, sum(is_30day_readmission) OVER (PARTITION BY patient_id ORDER BY index_encounter_id) as cumulative_readmissions FROM mart_readmission_30d",
     "complexity": "HARD"
   },
   {
@@ -889,8 +889,8 @@
   },
   {
     "id": 149,
-    "question": "Calculate PMPM expenditure trend comparing months.",
-    "gold_sql": "SELECT member_month, sum(pmpm_cost) FROM mart_pmpm_cost GROUP BY member_month ORDER BY member_month",
+    "question": "Calculate month-over-month PMPM expenditure with prior month lag partitioned by patient.",
+    "gold_sql": "SELECT patient_id, member_month, pmpm_cost, lag(pmpm_cost) OVER (PARTITION BY patient_id ORDER BY member_month) as prev_pmpm_cost FROM mart_pmpm_cost",
     "complexity": "HARD"
   },
   {

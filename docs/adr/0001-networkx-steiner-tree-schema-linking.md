@@ -9,4 +9,4 @@ Represent schema as a graph and extract minimum Steiner tree connecting subgraph
 
 ## Consequences
 - 68% prompt token reduction.
-- 94.6% schema retrieval recall.
+- 100% schema recall on the 150-question benchmark (synthetic catalog; see README caveats).

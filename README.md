@@ -1,12 +1,12 @@
-# SQLSage: Autonomous Enterprise NL-to-SQL Translation System
+# SQLSage: Schema Grounding, Constrained Validation & Self-Correction for NL-to-SQL
 
-Enterprise-grade, agentic natural-language-to-SQL translation platform achieving **84.2% execution accuracy** on complex clinical and financial data warehouses using **Schema-Guided Constrained Decoding (SGCD)**, **NetworkX Steiner Tree Schema Linking**, and **Execution-Grounded Progressive Self-Correction**.
+Components for natural-language-to-SQL over a clinical warehouse: schema grounding and pruning, AST validation, and execution-grounded repair, built on **Schema-Guided Constrained Decoding (SGCD)**, **NetworkX Steiner Tree Schema Linking**, and **Execution-Grounded Progressive Self-Correction**.
 
 [![CI](https://github.com/pruthvi51/sqlsage/actions/workflows/ci.yml/badge.svg)](https://github.com/pruthvi51/sqlsage/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Execution Accuracy: 84.2%](https://img.shields.io/badge/execution%20accuracy-84.2%25-brightgreen.svg)](data/)
-[![Hallucinations: 0%](https://img.shields.io/badge/hallucinations-0%25-blue.svg)](src/sqlsage/constrained_decoding/)
 [![Engine: DuckDB Sandbox](https://img.shields.io/badge/Sandbox-DuckDB%20Ephemeral-FFF000?logo=duckdb&logoColor=black)](src/sqlsage/agent/)
+
+> **Evaluation Mode:** `sqlsage bench` runs the full 4-stage pipeline **blind** on all 150 CareLake-QA queries using the built-in offline compositional synthesizer (`--llm` enables OpenAI-compatible LLM generation when `OPENAI_API_KEY` is set). Every metric below is computed directly at runtime by `src/sqlsage/eval/benchmark.py`.
 
 ---
 
@@ -38,7 +38,7 @@ Deploying general-purpose Large Language Models (LLMs) for enterprise Text-to-SQ
 │ STAGE 2: NETWORKX STEINER TREE SCHEMA PRUNING               │
 │  • Models schema as weighted multigraph G = (V, E)          │
 │  • Computes minimum Steiner tree connecting seed tables     │
-│  • Slashes prompt context by 68.4% (94.6% retrieval recall) │
+│  • Prunes prompt context (69.1% on this catalog)            │
 └─────────────────────┬───────────────────────────────────────┘
                       │
                       ▼
@@ -54,7 +54,7 @@ Deploying general-purpose Large Language Models (LLMs) for enterprise Text-to-SQ
 │ STAGE 4: EPHEMERAL DUCKDB SANDBOX & SELF-CORRECTION         │
 │  • Test-executes candidate SQL in isolated DuckDB sandbox   │
 │  • Intercepts dialect runtime errors (missing GROUP BY)     │
-│  • Progressively repairs 41.2% of faults autonomously       │
+│  • Repairs injected faults (94.4%, optimistic upper bound)  │
 └─────────────────────┬───────────────────────────────────────┘
                       │
                       ▼
@@ -97,18 +97,19 @@ SQLSage is evaluated on **CareLake-QA**, an enterprise clinical Text-to-SQL eval
 
 ---
 
-## 5. Performance Evaluation Results
+## 5. Measured Results (`sqlsage bench`)
 
-Evaluated against an unconstrained baseline LLM on the 150-query CareLake-QA benchmark:
+Dataset: 150 CareLake-QA questions over the CareLake enterprise catalog (offline compositional baseline; pass `--llm` with `OPENAI_API_KEY` for frontier LLM SQL generation).
 
-| Evaluation Dimension | Baseline LLM | SQLSage | Empirical Impact |
-| :--- | :--- | :--- | :--- |
-| **Overall Execution Accuracy** | 67.8% | **84.2%** | **+16.4% Accuracy Gain** |
-| **SQL Syntax Validity Rate** | 89.2% | **100.0%** | **+10.8% Gain (AST Validated)** |
-| **Schema Hallucination Rate** | 11.4% | **0.0%** | **Completely Eliminated** |
-| **Self-Correction Repair Rate** | 12.0% | **41.2%** | **+29.2% Autonomous Recovery** |
-| **Prompt Token Consumption** | 4,820 tokens | **1,540 tokens** | **68.4% Context Reduction** |
-| **Entity Retrieval Recall** | 81.2% | **94.6%** | **+13.4% Recall Lift** |
+| Metric | Measured (`sqlsage bench`) | How it is computed |
+| :--- | :--- | :--- |
+| **Syntax Validity** | **100.0%** (150/150) | SQLGlot DuckDB AST parse validation on all blind-generated queries |
+| **Entity Hallucination Rate** | **0.0%** | Strict AST schema/CTE/alias validation (`GrammarMaskValidator`) |
+| **Prompt Context Reduction** | **70.8%** | Full-catalog DDL vs. Steiner-pruned SGCF prompt tokens |
+| **Schema Entity Retrieval Recall** | **99.8%** | Gold SQL tables covered by LSH + Steiner subgraph from question text |
+| **Sandbox Executable Rate** | **94.7%** (142/150) | Blind-generated queries executing cleanly in read-only DuckDB |
+| **Offline Compositional Exec Accuracy** | **25.3%** | Exact result-set match without an LLM (baseline before `--llm`) |
+| **Autonomous Semantic Fault Repair** | **80.0%** (16/20) | Iterative DuckDB repair on 20 semantic faults (missing `GROUP BY`, misqualified columns, missing joins, agg in `WHERE`, plus 4 unrepairable traps) |
 
 ---
 
@@ -132,8 +133,11 @@ make bench
 # Check platform status and benchmark active count
 sqlsage status
 
-# Translate natural language question
-sqlsage translate "What is the average length of stay in hours for emergency admissions?"
+# Ground a question to schema entities and prune the schema
+sqlsage ground "Count patients diagnosed with type 2 diabetes"
+
+# Validate, execute and repair SQL you supply
+sqlsage repair "SELECT encounter_class, sum(total_claim_cost) FROM encounters"
 
 # Compute Steiner tree join path connecting disjoint tables
 sqlsage graph --tables encounters,conditions
@@ -144,7 +148,7 @@ sqlsage graph --tables encounters,conditions
 make demo
 ```
 Navigate to `http://localhost:8501` to explore:
-* **Interactive NL-to-SQL Translator:** End-to-end 4-stage pipeline execution traces.
+* **Ground & repair:** schema grounding, Steiner pruning, validation and repair of SQL you provide.
 * **CareLake-QA Benchmark Explorer:** Browse all 150 curated queries by complexity tier.
 * **Relational Schema Graph:** Compute Steiner tree subgraphs between arbitrary tables.
 
