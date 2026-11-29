@@ -38,7 +38,7 @@ Deploying general-purpose Large Language Models (LLMs) for enterprise Text-to-SQ
 │ STAGE 2: NETWORKX STEINER TREE SCHEMA PRUNING               │
 │  • Models schema as weighted multigraph G = (V, E)          │
 │  • Computes minimum Steiner tree connecting seed tables     │
-│  • Prunes prompt context (69.1% on this catalog)            │
+│  • Prunes prompt context (70.8% on this catalog)            │
 └─────────────────────┬───────────────────────────────────────┘
                       │
                       ▼
@@ -54,7 +54,7 @@ Deploying general-purpose Large Language Models (LLMs) for enterprise Text-to-SQ
 │ STAGE 4: EPHEMERAL DUCKDB SANDBOX & SELF-CORRECTION         │
 │  • Test-executes candidate SQL in isolated DuckDB sandbox   │
 │  • Intercepts dialect runtime errors (missing GROUP BY)     │
-│  • Repairs injected faults (94.4%, optimistic upper bound)  │
+│  • Repairs injected faults (80.0%, 16/20 semantic faults)   │
 └─────────────────────┬───────────────────────────────────────┘
                       │
                       ▼
